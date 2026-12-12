@@ -43,7 +43,31 @@ class Settings(context: Context) {
             prefs.edit().putString(KEY_EVENTS, o.toString()).apply()
         }
 
+    /** Whether to ask GitHub for a newer release on launch. */
+    var checkForUpdates: Boolean
+        get() = prefs.getBoolean(KEY_UPDATES, true)
+        set(v) {
+            prefs.edit().putBoolean(KEY_UPDATES, v).apply()
+        }
+
+    /** Epoch millis of the last update check, so launches don't ask GitHub more than twice a day. */
+    var lastUpdateCheck: Long
+        get() = prefs.getLong(KEY_UPDATE_CHECKED, 0)
+        set(v) {
+            prefs.edit().putLong(KEY_UPDATE_CHECKED, v).apply()
+        }
+
+    /** Latest release version GitHub reported at the last check (e.g. "0.2"), or null. */
+    var latestVersion: String?
+        get() = prefs.getString(KEY_LATEST, null)
+        set(v) {
+            prefs.edit().putString(KEY_LATEST, v).apply()
+        }
+
     private companion object {
+        const val KEY_UPDATES = "check_for_updates"
+        const val KEY_UPDATE_CHECKED = "last_update_check"
+        const val KEY_LATEST = "latest_version"
         const val KEY_DAYS = "reminder_days_before"
         const val KEY_TIME = "reminder_time_seconds"
         const val KEY_CALENDAR = "calendar_id"

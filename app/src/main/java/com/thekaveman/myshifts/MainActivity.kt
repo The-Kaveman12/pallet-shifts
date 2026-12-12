@@ -1,6 +1,10 @@
 package com.thekaveman.myshifts
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import com.thekaveman.myshifts.data.UpdateChecker
+import com.thekaveman.myshifts.ui.UpdateDialog
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -78,7 +82,20 @@ class MainActivity : ComponentActivity() {
                         onChangeCalendar = { withCalendarPermission(vm::chooseCalendar) },
                         onStopExport = vm::stopCalendarExport,
                         onSignOut = vm::signOut,
+                        onCheckForUpdatesChange = vm::setCheckForUpdates,
                         onDismiss = vm::closeSettings,
+                    )
+                }
+                // After the intro: a dialog is its own window and would otherwise sit on top of it.
+                val update = state.updateVersion
+                if (update != null && !showIntro) {
+                    UpdateDialog(
+                        version = update,
+                        onDownload = {
+                            vm.dismissUpdate()
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.RELEASES_PAGE)))
+                        },
+                        onLater = vm::dismissUpdate,
                     )
                 }
                 state.calendarChoices?.let { calendars ->

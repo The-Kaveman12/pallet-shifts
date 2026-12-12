@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import com.thekaveman.myshifts.BuildConfig
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,7 @@ fun SettingsDialog(
     onChangeCalendar: () -> Unit,
     onStopExport: () -> Unit,
     onSignOut: () -> Unit,
+    onCheckForUpdatesChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -52,7 +57,7 @@ fun SettingsDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Settings") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Calendar reminder", style = MaterialTheme.typography.titleSmall)
                 Text(r.describe())
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -93,8 +98,39 @@ fun SettingsDialog(
                 }
 
                 HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Check for updates", style = MaterialTheme.typography.titleSmall)
+                        Text("Asks GitHub for a newer version on launch", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = state.checkForUpdates, onCheckedChange = onCheckForUpdatesChange)
+                }
+
+                HorizontalDivider()
                 TextButton(onClick = onSignOut) { Text("Sign out of UKG") }
+                Text(
+                    "Version ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+        },
+    )
+}
+
+@Composable
+fun UpdateDialog(version: String, onDownload: () -> Unit, onLater: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        confirmButton = { TextButton(onClick = onDownload) { Text("Download") } },
+        dismissButton = { TextButton(onClick = onLater) { Text("Later") } },
+        title = { Text("Update available") },
+        text = {
+            Text(
+                "Pallet Shifts $version is out (you have ${BuildConfig.VERSION_NAME}). " +
+                    "Download the APK from GitHub and open it to install over this version. " +
+                    "Your sign-in, settings and calendar export are kept."
+            )
         },
     )
 }

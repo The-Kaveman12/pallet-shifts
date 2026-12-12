@@ -3,9 +3,13 @@ package com.thekaveman.myshifts.calendar
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Color
+import android.net.Uri
+import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Reminders
+import com.thekaveman.myshifts.BuildConfig
 import com.thekaveman.myshifts.data.Schedule
 import com.thekaveman.myshifts.data.Settings
 import com.thekaveman.myshifts.data.Shift
@@ -13,6 +17,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 data class DeviceCalendar(val id: Long, val name: String, val account: String)
+
+/** Name of the on-device calendar the app creates when the phone has no calendar to export into. */
+const val LOCAL_CALENDAR_NAME = "Pallet Shifts"
 
 data class ExportResult(val added: Int, val updated: Int, val removed: Int) {
     override fun toString() = buildList {
@@ -46,8 +53,52 @@ class CalendarExporter(context: Context, private val settings: Settings) {
     }
 
     /**
+     * Creates (or finds) a calendar stored only on this phone, for phones with no calendar account.
+     * It isn't synced anywhere; calendar apps that show on-device calendars display it.
+     */
+    fun createLocalCalendar(): DeviceCalendar {
+        localCalendarId()?.let { return DeviceCalendar(it, LOCAL_CALENDAR_NAME, LOCAL_CALENDAR_NAME) }
+        val values = ContentValues().apply {
+            put(Calendars.ACCOUNT_NAME, LOCAL_CALENDAR_NAME)
+            put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            put(Calendars.NAME, LOCAL_CALENDAR_NAME)
+            put(Calendars.CALENDAR_DISPLAY_NAME, LOCAL_CALENDAR_NAME)
+            put(Calendars.CALENDAR_COLOR, Color.rgb(0xC6, 0x2F, 0x3A))
+            put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
+            put(Calendars.OWNER_ACCOUNT, LOCAL_CALENDAR_NAME)
+            put(Calendars.VISIBLE, 1)
+            put(Calendars.SYNC_EVENTS, 1)
+            put(Calendars.CALENDAR_TIME_ZONE, zone.id)
+        }
+        val id = ContentUris.parseId(resolver.insert(asSyncAdapter(Calendars.CONTENT_URI), values)!!)
+        return DeviceCalendar(id, LOCAL_CALENDAR_NAME, LOCAL_CALENDAR_NAME)
+    }
+
+    /** Deletes the on-device calendar this app created, if [calendarId] is it. Its events go with it. */
+    fun deleteLocalCalendarIfOurs(calendarId: Long): Boolean {
+        if (localCalendarId() != calendarId) return false
+        val uri = asSyncAdapter(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendarId))
+        return resolver.delete(uri, null, null) > 0
+    }
+
+    private fun localCalendarId(): Long? = resolver.query(
+        Calendars.CONTENT_URI,
+        arrayOf(Calendars._ID),
+        "${Calendars.ACCOUNT_TYPE} = ? AND ${Calendars.ACCOUNT_NAME} = ?",
+        arrayOf(CalendarContract.ACCOUNT_TYPE_LOCAL, LOCAL_CALENDAR_NAME),
+        null,
+    )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    private fun asSyncAdapter(uri: Uri): Uri = uri.buildUpon()
+        .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+        .appendQueryParameter(Calendars.ACCOUNT_NAME, LOCAL_CALENDAR_NAME)
+        .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+        .build()
+
+    /**
      * Makes the calendar match [schedule]: adds new shifts, updates changed ones (time, job, reminder),
      * and removes events for shifts that disappeared from the downloaded date range.
+     * Events that already match are left alone and not counted.
      */
     fun sync(calendarId: Long, schedule: Schedule): ExportResult {
         val map = settings.exportedEvents.toMutableMap()
@@ -57,16 +108,27 @@ class CalendarExporter(context: Context, private val settings: Settings) {
 
         for (shift in schedule.shifts) {
             val values = eventValues(calendarId, shift)
+            val minutes = ReminderMath.minutesBefore(shift.start, settings.reminder, zone)
             val existing = map[shift.id]
-            val eventId = if (existing != null && resolver.update(eventUri(existing), values, null, null) > 0) {
-                updated++
-                existing
-            } else {
+            val stored = existing?.let { storedEvent(it) }
+            if (existing == null || stored == null) {
+                // New shift, or the user deleted the event: (re)create it.
+                val eventId = ContentUris.parseId(resolver.insert(Events.CONTENT_URI, values)!!)
+                setReminder(eventId, minutes)
+                map[shift.id] = eventId
                 added++
-                ContentUris.parseId(resolver.insert(Events.CONTENT_URI, values)!!)
+                continue
             }
-            map[shift.id] = eventId
-            setReminder(eventId, ReminderMath.minutesBefore(shift.start, settings.reminder, zone))
+            var changed = false
+            if (!stored.matches(values)) {
+                resolver.update(eventUri(existing), values, null, null)
+                changed = true
+            }
+            if (reminderMinutes(existing) != listOf(minutes)) {
+                setReminder(existing, minutes)
+                changed = true
+            }
+            if (changed) updated++
         }
 
         // Shifts that were exported before but are no longer on the schedule (cancelled or moved).
@@ -101,7 +163,7 @@ class CalendarExporter(context: Context, private val settings: Settings) {
 
     private fun eventValues(calendarId: Long, shift: Shift) = ContentValues().apply {
         put(Events.CALENDAR_ID, calendarId)
-        put(Events.TITLE, "Work: ${shift.job}")
+        put(Events.TITLE, (if (BuildConfig.DEMO) "[Demo] " else "") + "Work: ${shift.job}")
         put(Events.DESCRIPTION, describe(shift))
         put(Events.DTSTART, shift.start.atZone(zone).toInstant().toEpochMilli())
         put(Events.DTEND, shift.end.atZone(zone).toInstant().toEpochMilli())
@@ -127,6 +189,23 @@ class CalendarExporter(context: Context, private val settings: Settings) {
         })
     }
 
+    /** The fields [eventValues] writes, as currently stored; null if the event is gone. */
+    private fun storedEvent(eventId: Long): StoredEvent? =
+        resolver.query(eventUri(eventId), COMPARED + Events.DELETED, null, null, null)?.use { c ->
+            if (!c.moveToFirst() || c.getInt(COMPARED.size) != 0) null
+            else StoredEvent(COMPARED.indices.associate { COMPARED[it] to c.getString(it) })
+        }
+
+    private class StoredEvent(val fields: Map<String, String?>) {
+        fun matches(values: ContentValues) = COMPARED.all { fields[it] == values.getAsString(it) }
+    }
+
+    private fun reminderMinutes(eventId: Long): List<Int> =
+        resolver.query(
+            Reminders.CONTENT_URI, arrayOf(Reminders.MINUTES),
+            "${Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()), null,
+        )?.use { c -> buildList { while (c.moveToNext()) add(c.getInt(0)) } }.orEmpty()
+
     private fun eventStart(eventId: Long): Long? =
         resolver.query(eventUri(eventId), arrayOf(Events.DTSTART, Events.DELETED), null, null, null)?.use { c ->
             if (c.moveToFirst() && c.getInt(1) == 0) c.getLong(0) else null
@@ -136,5 +215,10 @@ class CalendarExporter(context: Context, private val settings: Settings) {
 
     private companion object {
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
+
+        /** Event fields compared to decide whether an event needs rewriting. */
+        val COMPARED = arrayOf(
+            Events.CALENDAR_ID, Events.TITLE, Events.DESCRIPTION, Events.DTSTART, Events.DTEND, Events.EVENT_TIMEZONE,
+        )
     }
 }

@@ -7,8 +7,11 @@ import android.webkit.WebSettings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.thekaveman.myshifts.BuildConfig
 import com.thekaveman.myshifts.calendar.CalendarExporter
 import com.thekaveman.myshifts.calendar.DeviceCalendar
+import com.thekaveman.myshifts.calendar.LOCAL_CALENDAR_NAME
+import com.thekaveman.myshifts.data.UpdateChecker
 import com.thekaveman.myshifts.data.KronosClient
 import com.thekaveman.myshifts.data.ReminderSettings
 import com.thekaveman.myshifts.data.Schedule
@@ -36,6 +39,9 @@ data class UiState(
     val calendarName: String? = null,
     /** One-off message for a snackbar. */
     val message: String? = null,
+    val checkForUpdates: Boolean = true,
+    /** A newer release on GitHub (e.g. "0.2") the user hasn't dismissed this session, or null. */
+    val updateVersion: String? = null,
 )
 
 class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
@@ -45,7 +51,11 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
     private val exporter = CalendarExporter(app, settings)
 
     private val _state = MutableStateFlow(
-        UiState(reminder = settings.reminder, calendarId = settings.calendarId)
+        UiState(
+            reminder = settings.reminder,
+            calendarId = settings.calendarId,
+            checkForUpdates = settings.checkForUpdates,
+        )
     )
     val state: StateFlow<UiState> = _state
 
@@ -58,10 +68,41 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(schedule = cached) }
             loadCalendarName()
             // CookieManager starts the WebView engine; keep that off the main thread.
-            val signedIn = withContext(Dispatchers.IO) { KronosClient.hasSessionCookies() }
+            val signedIn = BuildConfig.DEMO || withContext(Dispatchers.IO) { KronosClient.hasSessionCookies() }
             if (signedIn) refresh()
             else _state.update { it.copy(signedOut = true, showLogin = cached == null) }
             started = true
+            checkForUpdate()
+        }
+    }
+
+    /** Asks GitHub for a newer release, at most every 12 hours; remembers the answer between launches. */
+    private suspend fun checkForUpdate() {
+        if (!settings.checkForUpdates) return
+        val now = System.currentTimeMillis()
+        if (now - settings.lastUpdateCheck > 12 * 60 * 60_000L) {
+            val latest = withContext(Dispatchers.IO) { UpdateChecker.latestVersion() }
+            if (latest != null) {
+                settings.latestVersion = latest
+                settings.lastUpdateCheck = now
+            }
+        }
+        val latest = settings.latestVersion ?: return
+        if (UpdateChecker.isNewer(latest, BuildConfig.VERSION_NAME)) {
+            _state.update { it.copy(updateVersion = latest) }
+        }
+    }
+
+    /** "Later": hide the update prompt until the next launch. */
+    fun dismissUpdate() = _state.update { it.copy(updateVersion = null) }
+
+    fun setCheckForUpdates(enabled: Boolean) {
+        settings.checkForUpdates = enabled
+        if (!enabled) settings.latestVersion = null
+        _state.update { it.copy(checkForUpdates = enabled, updateVersion = if (enabled) it.updateVersion else null) }
+        if (enabled) {
+            settings.lastUpdateCheck = 0
+            viewModelScope.launch { checkForUpdate() }
         }
     }
 
@@ -90,7 +131,15 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
         if (age > 2 * 60_000) refresh()
     }
 
-    fun openLogin() =_state.update { it.copy(showLogin = true) }
+    fun openLogin() {
+        if (BuildConfig.DEMO) {
+            // Demo build: no real sign-in page; pretend it succeeded.
+            _state.update { it.copy(message = "Demo: signed in without a login page") }
+            onLoggedIn()
+            return
+        }
+        _state.update { it.copy(showLogin = true) }
+    }
     fun closeLogin() = _state.update { it.copy(showLogin = false) }
 
     /** The login WebView reached the schedule page with a session. */
@@ -102,7 +151,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
     /** Signs out of UKG but keeps the sign-in page's device trust, so the next sign-in can skip MFA. */
     fun signOut() {
         viewModelScope.launch {
-            val clean = withContext(Dispatchers.IO) { KronosClient.clearSession() }
+            val clean = BuildConfig.DEMO || withContext(Dispatchers.IO) { KronosClient.clearSession() }
             _state.update {
                 it.copy(
                     signedOut = true,
@@ -133,7 +182,13 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val calendars = withContext(Dispatchers.IO) { exporter.writableCalendars() }
             if (calendars.isEmpty()) {
-                _state.update { it.copy(message = "No calendar on this phone accepts new events") }
+                // No calendar account on the phone: make a calendar that lives only on this phone.
+                val local = withContext(Dispatchers.IO) { runCatching { exporter.createLocalCalendar() }.getOrNull() }
+                if (local == null) {
+                    _state.update { it.copy(message = "No calendar on this phone accepts new events") }
+                } else {
+                    onCalendarChosen(local, note = "Created a \"$LOCAL_CALENDAR_NAME\" calendar on this phone")
+                }
             } else {
                 _state.update { it.copy(calendarChoices = calendars) }
             }
@@ -142,25 +197,36 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissCalendarPicker() = _state.update { it.copy(calendarChoices = null) }
 
-    fun onCalendarChosen(cal: DeviceCalendar) {
+    fun onCalendarChosen(cal: DeviceCalendar) = onCalendarChosen(cal, note = null)
+
+    private fun onCalendarChosen(cal: DeviceCalendar, note: String?) {
         val previous = settings.calendarId
         _state.update { it.copy(calendarChoices = null) }
         viewModelScope.launch {
             if (previous != null && previous != cal.id) {
-                // Moving to another calendar: don't leave copies behind in the old one.
-                withContext(Dispatchers.IO) { exporter.removeAll() }
+                // Moving to another calendar: don't leave copies (or our own empty calendar) behind.
+                withContext(Dispatchers.IO) {
+                    exporter.removeAll()
+                    exporter.deleteLocalCalendarIfOurs(previous)
+                }
             }
             settings.calendarId = cal.id
             _state.update { it.copy(calendarId = cal.id, calendarName = cal.name) }
-            syncCalendar(cal.id, quiet = false)
+            syncCalendar(cal.id, quiet = false, note = note)
         }
     }
 
     fun stopCalendarExport() {
+        val id = settings.calendarId
         viewModelScope.launch {
-            val n = withContext(Dispatchers.IO) { if (hasCalendarPermission()) exporter.removeAll() else 0 }
+            val (n, deletedOwn) = withContext(Dispatchers.IO) {
+                if (!hasCalendarPermission()) 0 to false
+                else exporter.removeAll() to (id != null && exporter.deleteLocalCalendarIfOurs(id))
+            }
             settings.calendarId = null
-            _state.update { it.copy(calendarId = null, calendarName = null, message = "Removed $n shift events from calendar") }
+            val msg = if (deletedOwn) "Removed $n shift events and the \"$LOCAL_CALENDAR_NAME\" calendar"
+            else "Removed $n shift events from calendar"
+            _state.update { it.copy(calendarId = null, calendarName = null, message = msg) }
         }
     }
 
@@ -169,7 +235,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     fun messageShown() = _state.update { it.copy(message = null) }
 
-    private fun syncCalendar(calendarId: Long, quiet: Boolean) {
+    private fun syncCalendar(calendarId: Long, quiet: Boolean, note: String? = null) {
         val schedule = _state.value.schedule ?: run {
             _state.update { it.copy(message = "Nothing to export yet; refresh first") }
             return
@@ -177,8 +243,9 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { exporter.sync(calendarId, schedule) }
-                if (!quiet || result.added + result.removed > 0) {
-                    _state.update { it.copy(message = result.toString()) }
+                if (!quiet || result.added + result.updated + result.removed > 0) {
+                    val text = if (note != null) "$note: $result" else result.toString()
+                    _state.update { it.copy(message = text) }
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(message = "Calendar export failed: ${e.message ?: e.javaClass.simpleName}") }

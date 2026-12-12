@@ -23,6 +23,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
+        buildConfigField("boolean", "DEMO", "false")
     }
 
     signingConfigs {
@@ -43,6 +44,16 @@ android {
                 enable = true
             }
         }
+        // Test build for emulators: no sign-in, made-up schedule (data/DemoData.kt), everything else real.
+        // Installs next to the real app as "Pallet Shifts Demo". Build with ./gradlew assembleDemo.
+        create("demo") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+            buildConfigField("boolean", "DEMO", "true")
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -50,6 +61,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

@@ -159,9 +159,11 @@ private fun ScheduleList(schedule: Schedule) {
 
     LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
         item {
+            val now = System.currentTimeMillis()
             Text(
-                "Updated " + DateUtils.getRelativeTimeSpanString(
-                    schedule.fetchedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
+                if (now - schedule.fetchedAt < DateUtils.MINUTE_IN_MILLIS) "Updated just now"
+                else "Updated " + DateUtils.getRelativeTimeSpanString(
+                    schedule.fetchedAt, now, DateUtils.MINUTE_IN_MILLIS,
                 ),
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelMedium,

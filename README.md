@@ -13,14 +13,19 @@ away next time, even offline, with optional export to your phone's calendar.
   that session, so you don't repeat the sign-in and MFA every time you open it.
 - **Instant start.** Your last downloaded schedule shows immediately and refreshes in the background.
 - **Calendar export.** Adds your shifts to any calendar on your phone, with a reminder (default: the
-  day before at 7 PM). Re-syncing updates changed shifts and removes cancelled ones.
+  day before at 7 PM). Re-syncing updates changed shifts and removes cancelled ones. On a phone with
+  no calendar account, it creates a "Pallet Shifts" calendar stored only on the phone (shown by
+  calendar apps that display on-device calendars).
+- **Update notice.** When a new version is released here, the app offers to open the download page.
 - **Next shift at a glance**, shifts grouped by week, holidays marked.
 
 ## Privacy
 
 - Your password and MFA go only to the real sign-in page. The app never sees or stores them.
-- The app talks only to the employer's own UKG server, using the session from your sign-in.
-  There are no other servers, accounts, analytics, ads or trackers.
+- The app talks only to the employer's own UKG server, using the session from your sign-in, and
+  (at most twice a day) to GitHub's public API to see whether a newer release exists. That check
+  sends no cookies, account or device details, and can be turned off in Settings. There are no other
+  servers, accounts, analytics, ads or trackers.
 - Everything stays on your phone: the sign-in cookies (in Android's WebView storage), a cached copy
   of your schedule, and your settings. Uninstalling the app deletes all of it.
 - **Sign out of UKG** (in Settings) ends the UKG session but keeps the sign-in page's device
