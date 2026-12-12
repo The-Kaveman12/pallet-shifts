@@ -16,6 +16,8 @@ away next time, even offline, with optional export to your phone's calendar.
   day before at 7 PM). Re-syncing updates changed shifts and removes cancelled ones. On a phone with
   no calendar account, it creates a "Pallet Shifts" calendar stored only on the phone (shown by
   calendar apps that display on-device calendars).
+- **Home screen widget** with your next saved shift (Settings → Add to home screen, or your
+  launcher's widget list). It reads only the saved schedule, so it works offline.
 - **Update notice.** When a new version is released here, the app offers to open the download page.
 - **Next shift at a glance**, shifts grouped by week, holidays marked.
 

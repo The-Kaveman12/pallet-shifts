@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
+import android.widget.Toast
 import com.thekaveman.myshifts.BuildConfig
+import com.thekaveman.myshifts.widget.NextShiftWidget
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -95,6 +97,17 @@ fun SettingsDialog(
                     if (state.calendarId != null) {
                         OutlinedButton(onClick = onStopExport) { Text("Stop & remove") }
                     }
+                }
+
+                if (NextShiftWidget.canPin(context)) {
+                    HorizontalDivider()
+                    Text("Home screen widget", style = MaterialTheme.typography.titleSmall)
+                    Text("Shows your next saved shift", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        if (!NextShiftWidget.requestPin(context)) {
+                            Toast.makeText(context, "Your launcher can't add widgets this way", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Add to home screen") }
                 }
 
                 HorizontalDivider()

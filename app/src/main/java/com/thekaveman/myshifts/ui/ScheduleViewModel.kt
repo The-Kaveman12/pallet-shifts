@@ -12,6 +12,7 @@ import com.thekaveman.myshifts.calendar.CalendarExporter
 import com.thekaveman.myshifts.calendar.DeviceCalendar
 import com.thekaveman.myshifts.calendar.LOCAL_CALENDAR_NAME
 import com.thekaveman.myshifts.data.UpdateChecker
+import com.thekaveman.myshifts.widget.NextShiftWidget
 import com.thekaveman.myshifts.data.KronosClient
 import com.thekaveman.myshifts.data.ReminderSettings
 import com.thekaveman.myshifts.data.Schedule
@@ -111,7 +112,9 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(loading = true) }
             try {
-                val schedule = withContext(Dispatchers.IO) { repo.refresh() }
+                val schedule = withContext(Dispatchers.IO) {
+                    repo.refresh().also { NextShiftWidget.updateAll(getApplication()) }
+                }
                 _state.update { it.copy(schedule = schedule, signedOut = false, loading = false) }
                 // Once a calendar is chosen, keep it in step with every refresh.
                 settings.calendarId?.let { if (hasCalendarPermission()) syncCalendar(it, quiet = true) }

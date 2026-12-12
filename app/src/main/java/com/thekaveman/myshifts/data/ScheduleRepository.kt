@@ -7,11 +7,18 @@ import java.time.LocalDate
 
 /** Downloads the schedule and keeps the last good copy on disk so it opens instantly and works offline. */
 class ScheduleRepository(context: Context, private val client: KronosClient) {
-    private val cacheFile = File(context.filesDir, "schedule.json")
+    private val cacheFile = cacheFile(context)
     private var demoRefreshes = 0
 
-    fun cached(): Schedule? =
-        runCatching { ScheduleCodec.decode(cacheFile.readText()) }.getOrNull()
+    fun cached(): Schedule? = readCache(cacheFile)
+
+    companion object {
+        private fun cacheFile(context: Context) = File(context.filesDir, "schedule.json")
+        private fun readCache(f: File): Schedule? = runCatching { ScheduleCodec.decode(f.readText()) }.getOrNull()
+
+        /** The last saved schedule, for readers without a network client (the home-screen widget). */
+        fun cached(context: Context): Schedule? = readCache(cacheFile(context))
+    }
 
     /** Throws [SessionExpiredException] when the user needs to sign in again. */
     fun refresh(today: LocalDate = LocalDate.now()): Schedule {

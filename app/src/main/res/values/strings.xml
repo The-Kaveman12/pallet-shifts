@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Pallet Shifts</string>
+    <string name="widget_label">Next shift</string>
+    <string name="widget_description">Your next saved shift at a glance</string>
 </resources>

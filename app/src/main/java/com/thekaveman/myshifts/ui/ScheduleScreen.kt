@@ -48,13 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.thekaveman.myshifts.data.Holiday
+import com.thekaveman.myshifts.data.NextShift
 import com.thekaveman.myshifts.data.Schedule
 import com.thekaveman.myshifts.data.Shift
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 private val TIME = DateTimeFormatter.ofPattern("h:mm a")
@@ -153,7 +153,7 @@ private sealed interface ListItem {
 private fun ScheduleList(schedule: Schedule) {
     val today = LocalDate.now()
     val rows = remember(schedule, today) { buildRows(schedule, today) }
-    val next = remember(schedule) { schedule.shifts.firstOrNull { it.end.isAfter(LocalDateTime.now()) } }
+    val next = remember(schedule) { NextShift.find(schedule, LocalDateTime.now()) }
     // UKG's job colors only help when there's more than one job; otherwise use the brand red.
     val useJobColors = remember(schedule) { schedule.shifts.map { it.job }.distinct().size > 1 }
 
@@ -206,13 +206,7 @@ private fun buildRows(schedule: Schedule, today: LocalDate): List<ListItem> {
 
 @Composable
 private fun NextShiftCard(shift: Shift) {
-    val now = LocalDateTime.now()
-    val whenText = when {
-        !shift.start.isAfter(now) -> "Now"
-        shift.start.toLocalDate() == now.toLocalDate() -> "Today"
-        shift.start.toLocalDate() == now.toLocalDate().plusDays(1) -> "Tomorrow"
-        else -> "In ${ChronoUnit.DAYS.between(now.toLocalDate(), shift.start.toLocalDate())} days"
-    }
+    val whenText = NextShift.label(shift, LocalDateTime.now())
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
