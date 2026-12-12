@@ -47,8 +47,24 @@ object UpdateChecker {
         return false
     }
 
-    private fun parse(v: String): List<Int>? =
-        v.removePrefix("v").substringBefore('-').split('.')
-            .map { it.toIntOrNull() ?: return null }
-            .takeIf { it.isNotEmpty() }
+    /**
+     * "0.1.1" -> [0, 1, 1]. A letter on the last part is a patch after it: "0.1.1a" -> [0, 1, 1, 1],
+     * so 0.1.1 < 0.1.1a < 0.1.1b < 0.1.2.
+     */
+    private fun parse(v: String): List<Int>? {
+        val parts = v.lowercase().removePrefix("v").substringBefore('-').split('.')
+        val out = mutableListOf<Int>()
+        parts.forEachIndexed { i, part ->
+            val m = PART.matchEntire(part) ?: return null
+            out += m.groupValues[1].toIntOrNull() ?: return null
+            val letter = m.groupValues[2]
+            if (letter.isNotEmpty()) {
+                if (i != parts.lastIndex) return null
+                out += letter[0] - 'a' + 1
+            }
+        }
+        return out
+    }
+
+    private val PART = Regex("""(\d+)([a-z]?)""")
 }

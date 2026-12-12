@@ -17,7 +17,9 @@ away next time, even offline, with optional export to your phone's calendar.
   no calendar account, it creates a "Pallet Shifts" calendar stored only on the phone (shown by
   calendar apps that display on-device calendars).
 - **Home screen widget** with your next saved shift (Settings → Add to home screen, or your
-  launcher's widget list). It reads only the saved schedule, so it works offline.
+  launcher's widget list). Resize it to anything from a single cell to a tall panel: it picks
+  wording and text size to fit, and shows the shifts after the next one when there's room. It
+  reads only the saved schedule, so it works offline.
 - **Update notice.** When a new version is released here, the app offers to open the download page.
 - **Next shift at a glance**, shifts grouped by week, holidays marked.
 

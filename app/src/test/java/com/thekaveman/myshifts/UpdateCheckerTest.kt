@@ -28,6 +28,17 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun letterPatches() {
+        assertTrue(isNewer("v0.1.1a", "0.1.1"))
+        assertTrue(isNewer("0.1.1b", "0.1.1a"))
+        assertTrue(isNewer("0.1.2", "0.1.1a"))
+        assertTrue(isNewer("0.1.1a", "0.1"))
+        assertFalse(isNewer("0.1.1a", "0.1.1a"))
+        assertFalse(isNewer("0.1.1", "0.1.1a"))
+        assertFalse(isNewer("0.1a.1", "0.1")) // letters only on the last part
+    }
+
+    @Test
     fun garbageIsNeverNewer() {
         assertFalse(isNewer("latest", "0.1"))
         assertFalse(isNewer("", "0.1"))
