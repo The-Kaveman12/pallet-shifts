@@ -1,11 +1,23 @@
 package com.thekaveman.myshifts.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +30,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -30,6 +44,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.thekaveman.myshifts.R
+import kotlinx.coroutines.launch
+import kotlin.math.PI
 
 /** Brand colors (our own red and navy). */
 object Brand {
@@ -143,3 +159,62 @@ private fun DrawScope.label(text: String, cx: Float, cy: Float, s: Float, color:
     )
     drawText(layout, topLeft = Offset(cx * s - layout.size.width / 2f, cy * s - layout.size.height / 2f))
 }
+
+/**
+ * The title-bar logo with an easter egg: tap it and the forklift lifts its load, drives off the right
+ * edge, comes back in from the left and sets it down.
+ */
+@Composable
+fun TappableLogo(modifier: Modifier = Modifier, height: Dp = 48.dp) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val colors = remember(dark) {
+        if (dark) LogoColors(Brand.RedOnDark, Brand.FrameOnDark, Brand.FrameOnDark, Brand.NavyLoad, Color.White)
+        else LogoColors(Brand.Red, Brand.Navy, Brand.Navy, Brand.NavyLoad, Color.White)
+    }
+    val measurer = rememberTextMeasurer()
+    val guard = remember { Path() }
+    val scope = rememberCoroutineScope()
+    val lift = remember { Animatable(0f) }
+    val drive = remember { Animatable(0f) } // pixels; resets to 0 after the lap
+    var lapStart by remember { mutableFloatStateOf(0f) } // where it re-enters, so the wheels keep turning one way
+    var driving by remember { mutableStateOf(false) }
+    val screenWidth = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+
+    Canvas(
+        modifier
+            .height(height)
+            .aspectRatio(LOGO_W / LOGO_H)
+            .semantics { contentDescription = "Pallet Shifts" }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                if (driving) return@clickable
+                driving = true
+                scope.launch {
+                    try {
+                        lift.animateTo(LIFT, tween(350, easing = FastOutSlowInEasing))
+                        drive.animateTo(screenWidth, tween(900, easing = FastOutLinearInEasing))
+                        lapStart = screenWidth
+                        drive.snapTo(-screenWidth)
+                        drive.animateTo(0f, tween(1000, easing = LinearOutSlowInEasing))
+                        lapStart = 0f
+                        lift.animateTo(0f, tween(350, easing = FastOutSlowInEasing))
+                    } finally {
+                        drive.snapTo(0f)
+                        lift.snapTo(0f)
+                        lapStart = 0f
+                        driving = false
+                    }
+                }
+            },
+    ) {
+        val s = size.height / LOGO_H
+        val dx = drive.value
+        // Distance covered: the first leg forward, then the second leg from the left edge.
+        val travelled = if (lapStart != 0f) lapStart + (dx + lapStart) else dx
+        val wheels = if (driving) travelled / (6f * s) * 180f / PI.toFloat() else null
+        translate(left = dx) {
+            drawPalletShifts(s, colors, measurer, guard, lift = lift.value, wheelDegrees = wheels)
+        }
+    }
+}
+
+private const val LIFT = 6f

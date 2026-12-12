@@ -10,10 +10,18 @@ import androidx.lifecycle.viewModelScope
 import com.thekaveman.myshifts.BuildConfig
 import com.thekaveman.myshifts.calendar.CalendarExporter
 import com.thekaveman.myshifts.calendar.DeviceCalendar
+import com.thekaveman.myshifts.calendar.ExportResult
 import com.thekaveman.myshifts.calendar.LOCAL_CALENDAR_NAME
 import com.thekaveman.myshifts.data.UpdateChecker
 import com.thekaveman.myshifts.widget.NextShiftWidget
 import com.thekaveman.myshifts.data.KronosClient
+import com.thekaveman.myshifts.data.EventTitle
+import com.thekaveman.myshifts.data.JobNames
+import com.thekaveman.myshifts.data.PaySettings
+import com.thekaveman.myshifts.data.PostReminder
+import com.thekaveman.myshifts.notify.PostReminderReceiver
+import com.thekaveman.myshifts.data.TaxTableStore
+import com.thekaveman.myshifts.data.TaxTables
 import com.thekaveman.myshifts.data.ReminderSettings
 import com.thekaveman.myshifts.data.Schedule
 import com.thekaveman.myshifts.data.ScheduleRepository
@@ -24,7 +32,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 data class UiState(
     val schedule: Schedule? = null,
@@ -36,11 +47,26 @@ data class UiState(
     /** Non-null while the calendar picker is open. */
     val calendarChoices: List<DeviceCalendar>? = null,
     val reminder: ReminderSettings = ReminderSettings(),
-    val calendarId: Long? = null,
-    val calendarName: String? = null,
+    val eventTitle: EventTitle = EventTitle(),
+    /** Friendly names for job codes, and the codes there are to rename. */
+    val jobNames: Map<String, String> = emptyMap(),
+    val jobCodes: List<String> = emptyList(),
+    val showNames: Boolean = false,
+    /** Calendars shifts are exported to; empty when not exporting. */
+    val calendarIds: Set<Long> = emptySet(),
+    val calendarNames: List<String> = emptyList(),
     /** One-off message for a snackbar. */
     val message: String? = null,
     val checkForUpdates: Boolean = true,
+    val showPeriodTotal: Boolean = true,
+    val postReminder: PostReminder? = null,
+    val payEnabled: Boolean = true,
+    val pay: PaySettings = PaySettings(),
+    val showPaySetup: Boolean = false,
+    /** Whether the open pay dialog offers detailed taxes (opened from Settings or the breakdown). */
+    val paySetupDetailed: Boolean = false,
+    /** Federal tax tables for the pay estimate; null until loaded. */
+    val taxTables: TaxTables? = null,
     /** A newer release on GitHub (e.g. "0.2") the user hasn't dismissed this session, or null. */
     val updateVersion: String? = null,
 )
@@ -50,30 +76,79 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
     private val client = KronosClient { WebSettings.getDefaultUserAgent(app) }
     private val repo = ScheduleRepository(app, client)
     private val exporter = CalendarExporter(app, settings)
+    private val taxStore = TaxTableStore(app)
 
     private val _state = MutableStateFlow(
         UiState(
             reminder = settings.reminder,
-            calendarId = settings.calendarId,
+            eventTitle = settings.eventTitle,
+            jobNames = settings.jobNames,
+            calendarIds = settings.calendarIds,
             checkForUpdates = settings.checkForUpdates,
+            showPeriodTotal = settings.showPeriodTotal,
+            postReminder = settings.postReminder,
+            payEnabled = settings.payEnabled,
+            pay = settings.pay,
         )
     )
     val state: StateFlow<UiState> = _state
+
+    /** The schedule as downloaded (job codes); the state holds it with friendly job names applied. */
+    private var rawSchedule: Schedule? = null
+
+    private fun showSchedule(raw: Schedule?) {
+        rawSchedule = raw
+        val names = settings.jobNames
+        _state.update {
+            it.copy(
+                schedule = raw?.let { s -> JobNames.apply(s, names) },
+                jobNames = names,
+                jobCodes = JobNames.codes(raw, names),
+            )
+        }
+    }
 
     /** False until the startup check below has run, so onResume doesn't race it. */
     private var started = false
 
     init {
+        // Re-arm the weekly reminder in case the alarm was lost (force stop, restored backup).
+        PostReminderReceiver.schedule(app)
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { repo.cached() }
-            _state.update { it.copy(schedule = cached) }
-            loadCalendarName()
+            showSchedule(cached)
+            val tables = withContext(Dispatchers.IO) { runCatching { taxStore.load() }.getOrNull() }
+            _state.update { it.copy(taxTables = tables) }
+            loadCalendarNames()
             // CookieManager starts the WebView engine; keep that off the main thread.
             val signedIn = BuildConfig.DEMO || withContext(Dispatchers.IO) { KronosClient.hasSessionCookies() }
             if (signedIn) refresh()
             else _state.update { it.copy(signedOut = true, showLogin = cached == null) }
             started = true
             checkForUpdate()
+            refreshTaxTables()
+        }
+    }
+
+    /**
+     * Fetches this year's and next year's tax tables from the repo (next year's appears each fall), so
+     * new rates arrive without an app update. Weekly, or daily while this year's official table is
+     * missing. Off along with the update check.
+     */
+    private suspend fun refreshTaxTables() {
+        // Only detailed taxes use the tables; nothing to fetch otherwise.
+        if (!settings.checkForUpdates || !settings.payEnabled || !settings.pay.detailed) return
+        val year = LocalDate.now().year
+        val known = _state.value.taxTables
+        val every = if (known != null && known.has(year)) 7 * 24 * 60 * 60_000L else 24 * 60 * 60_000L
+        val now = System.currentTimeMillis()
+        if (now - settings.lastTaxCheck < every) return
+        val changed = withContext(Dispatchers.IO) { runCatching { taxStore.fetch(listOf(year, year + 1)) }.getOrNull() }
+            ?: return
+        settings.lastTaxCheck = now
+        if (changed) {
+            val tables = withContext(Dispatchers.IO) { runCatching { taxStore.load() }.getOrNull() }
+            if (tables != null) _state.update { it.copy(taxTables = tables) }
         }
     }
 
@@ -97,6 +172,36 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
     /** "Later": hide the update prompt until the next launch. */
     fun dismissUpdate() = _state.update { it.copy(updateVersion = null) }
 
+    /** Turns the weekly "new schedule posted?" notification on, off, or to another day or time. */
+    fun setPostReminder(reminder: PostReminder?) {
+        settings.postReminder = reminder
+        PostReminderReceiver.schedule(getApplication())
+        _state.update { it.copy(postReminder = reminder) }
+    }
+
+    fun onNotificationPermissionDenied() = _state.update {
+        it.copy(message = "Allow notifications for Pallet Shifts to get the schedule reminder")
+    }
+
+    fun setPayEnabled(enabled: Boolean) {
+        settings.payEnabled = enabled
+        _state.update { it.copy(payEnabled = enabled) }
+    }
+
+    fun openPaySetup(detailed: Boolean) = _state.update { it.copy(showPaySetup = true, paySetupDetailed = detailed) }
+    fun closePaySetup() = _state.update { it.copy(showPaySetup = false) }
+
+    fun savePay(pay: PaySettings) {
+        settings.pay = pay
+        _state.update { it.copy(pay = pay, showPaySetup = false) }
+        if (pay.detailed) viewModelScope.launch { refreshTaxTables() }
+    }
+
+    fun setShowPeriodTotal(show: Boolean) {
+        settings.showPeriodTotal = show
+        _state.update { it.copy(showPeriodTotal = show) }
+    }
+
     fun setCheckForUpdates(enabled: Boolean) {
         settings.checkForUpdates = enabled
         if (!enabled) settings.latestVersion = null
@@ -115,9 +220,10 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
                 val schedule = withContext(Dispatchers.IO) {
                     repo.refresh().also { NextShiftWidget.updateAll(getApplication()) }
                 }
-                _state.update { it.copy(schedule = schedule, signedOut = false, loading = false) }
+                showSchedule(schedule)
+                _state.update { it.copy(signedOut = false, loading = false) }
                 // Once a calendar is chosen, keep it in step with every refresh.
-                settings.calendarId?.let { if (hasCalendarPermission()) syncCalendar(it, quiet = true) }
+                if (settings.calendarIds.isNotEmpty() && hasCalendarPermission()) syncCalendars(quiet = true)
             } catch (e: SessionExpiredException) {
                 _state.update { it.copy(loading = false, signedOut = true) }
             } catch (e: Exception) {
@@ -168,17 +274,43 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings() = _state.update { it.copy(showSettings = true) }
     fun closeSettings() = _state.update { it.copy(showSettings = false) }
 
+    private var reminderSync: Job? = null
+
     fun setReminder(r: ReminderSettings) {
         settings.reminder = r
         _state.update { it.copy(reminder = r) }
-        // Existing exported events get the new reminder too.
-        settings.calendarId?.let { if (hasCalendarPermission()) syncCalendar(it, quiet = false) }
+        // Existing exported events get the new reminder too: once the user stops tapping + or -,
+        // not a full pass over every calendar per tap.
+        reminderSync?.cancel()
+        reminderSync = viewModelScope.launch {
+            delay(800)
+            if (settings.calendarIds.isNotEmpty() && hasCalendarPermission()) syncCalendars(quiet = false)
+        }
+    }
+
+    fun openNames() = _state.update { it.copy(showNames = true) }
+    fun closeNames() = _state.update { it.copy(showNames = false) }
+
+    /**
+     * Saves the event title and job names. Everything showing jobs is redrawn, and calendar events
+     * are rewritten right away (sync compares titles, so only changed ones are touched).
+     */
+    fun saveNames(title: EventTitle, names: Map<String, String>) {
+        val cleaned = JobNames.clean(names)
+        val changed = title != settings.eventTitle || cleaned != settings.jobNames
+        _state.update { it.copy(showNames = false) }
+        if (!changed) return
+        settings.eventTitle = title
+        settings.jobNames = cleaned
+        _state.update { it.copy(eventTitle = title) }
+        showSchedule(rawSchedule)
+        viewModelScope.launch(Dispatchers.IO) { NextShiftWidget.updateAll(getApplication()) }
+        if (settings.calendarIds.isNotEmpty() && hasCalendarPermission()) syncCalendars(quiet = false)
     }
 
     /** "Export to calendar" button, after permission has been granted. */
     fun exportToCalendar() {
-        val id = settings.calendarId
-        if (id != null) syncCalendar(id, quiet = false) else chooseCalendar()
+        if (settings.calendarIds.isNotEmpty()) syncCalendars(quiet = false) else chooseCalendar()
     }
 
     fun chooseCalendar() {
@@ -190,7 +322,8 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
                 if (local == null) {
                     _state.update { it.copy(message = "No calendar on this phone accepts new events") }
                 } else {
-                    onCalendarChosen(local, note = "Created a \"$LOCAL_CALENDAR_NAME\" calendar on this phone")
+                    // Any calendars already chosen are hidden (none were listed): keep them.
+                    onCalendarsChosen(listOf(local), note = "Created a \"$LOCAL_CALENDAR_NAME\" calendar on this phone", keep = settings.calendarIds)
                 }
             } else {
                 _state.update { it.copy(calendarChoices = calendars) }
@@ -200,36 +333,50 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissCalendarPicker() = _state.update { it.copy(calendarChoices = null) }
 
-    fun onCalendarChosen(cal: DeviceCalendar) = onCalendarChosen(cal, note = null)
+    /**
+     * From the picker. It lists only visible calendars, so a chosen calendar the user has since hidden
+     * wasn't offered: keep exporting to it instead of treating it as unchecked.
+     */
+    fun onCalendarsChosen(chosen: List<DeviceCalendar>) {
+        val offered = _state.value.calendarChoices.orEmpty().map { it.id }.toSet()
+        val hidden = settings.calendarIds - offered
+        onCalendarsChosen(chosen, note = null, keep = hidden)
+    }
 
-    private fun onCalendarChosen(cal: DeviceCalendar, note: String?) {
-        val previous = settings.calendarId
+    /**
+     * Exports to exactly [chosen]: calendars that were unchecked lose the events this app added
+     * (and our own on-device calendar is deleted), and new ones are filled in.
+     */
+    private fun onCalendarsChosen(chosen: List<DeviceCalendar>, note: String?, keep: Set<Long> = emptySet()) {
+        val ids = chosen.map { it.id }.toSet() + keep
+        val dropped = settings.calendarIds - ids
         _state.update { it.copy(calendarChoices = null) }
         viewModelScope.launch {
-            if (previous != null && previous != cal.id) {
-                // Moving to another calendar: don't leave copies (or our own empty calendar) behind.
-                withContext(Dispatchers.IO) {
-                    exporter.removeAll()
-                    exporter.deleteLocalCalendarIfOurs(previous)
-                }
+            val removed = withContext(Dispatchers.IO) {
+                dropped.sumOf { id -> exporter.removeFrom(id).also { exporter.deleteLocalCalendarIfOurs(id) } }
             }
-            settings.calendarId = cal.id
-            _state.update { it.copy(calendarId = cal.id, calendarName = cal.name) }
-            syncCalendar(cal.id, quiet = false, note = note)
+            settings.calendarIds = ids
+            _state.update { it.copy(calendarIds = ids, calendarNames = chosen.map { c -> c.name }) }
+            if (keep.isNotEmpty()) loadCalendarNames()
+            if (ids.isEmpty()) {
+                _state.update { it.copy(message = "Stopped exporting; removed $removed shift events") }
+            } else {
+                syncCalendars(quiet = false, note = note, alreadyRemoved = removed)
+            }
         }
     }
 
     fun stopCalendarExport() {
-        val id = settings.calendarId
+        val ids = settings.calendarIds
         viewModelScope.launch {
             val (n, deletedOwn) = withContext(Dispatchers.IO) {
                 if (!hasCalendarPermission()) 0 to false
-                else exporter.removeAll() to (id != null && exporter.deleteLocalCalendarIfOurs(id))
+                else exporter.removeAll() to ids.map { exporter.deleteLocalCalendarIfOurs(it) }.any { it }
             }
-            settings.calendarId = null
+            settings.calendarIds = emptySet()
             val msg = if (deletedOwn) "Removed $n shift events and the \"$LOCAL_CALENDAR_NAME\" calendar"
-            else "Removed $n shift events from calendar"
-            _state.update { it.copy(calendarId = null, calendarName = null, message = msg) }
+            else "Removed $n shift events from your calendars"
+            _state.update { it.copy(calendarIds = emptySet(), calendarNames = emptyList(), message = msg) }
         }
     }
 
@@ -238,16 +385,34 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     fun messageShown() = _state.update { it.copy(message = null) }
 
-    private fun syncCalendar(calendarId: Long, quiet: Boolean, note: String? = null) {
+    /**
+     * Brings every chosen calendar in step with the schedule. A calendar that's gone from the phone
+     * (account removed) is dropped from the list rather than failing every sync.
+     */
+    private fun syncCalendars(quiet: Boolean, note: String? = null, alreadyRemoved: Int = 0) {
         val schedule = _state.value.schedule ?: run {
             _state.update { it.copy(message = "Nothing to export yet; refresh first") }
             return
         }
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { exporter.sync(calendarId, schedule) }
-                if (!quiet || result.added + result.updated + result.removed > 0) {
-                    val text = if (note != null) "$note: $result" else result.toString()
+                val (result, missing) = withContext(Dispatchers.IO) {
+                    val wanted = settings.calendarIds
+                    val present = exporter.existingCalendarIds(wanted)
+                    val missing = wanted - present
+                    if (missing.isNotEmpty()) {
+                        missing.forEach { settings.setExportedEvents(it, emptyMap()) }
+                        settings.calendarIds = wanted - missing
+                    }
+                    (wanted - missing).fold(ExportResult(0, 0, alreadyRemoved)) { sum, id -> sum + exporter.sync(id, schedule) } to missing
+                }
+                if (missing.isNotEmpty()) {
+                    _state.update { it.copy(calendarIds = settings.calendarIds) }
+                    loadCalendarNames()
+                }
+                if (!quiet || result.added + result.updated + result.removed > 0 || missing.isNotEmpty()) {
+                    var text = if (note != null) "$note: $result" else result.toString()
+                    if (missing.isNotEmpty()) text += ". A calendar was removed from the phone and is no longer synced"
                     _state.update { it.copy(message = text) }
                 }
             } catch (e: Exception) {
@@ -256,13 +421,13 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun loadCalendarName() {
-        val id = settings.calendarId ?: return
-        if (!hasCalendarPermission()) return
-        val name = withContext(Dispatchers.IO) {
-            runCatching { exporter.writableCalendars().firstOrNull { it.id == id }?.name }.getOrNull()
-        }
-        _state.update { it.copy(calendarName = name) }
+    private suspend fun loadCalendarNames() {
+        val ids = settings.calendarIds
+        if (ids.isEmpty() || !hasCalendarPermission()) return
+        val names = withContext(Dispatchers.IO) {
+            runCatching { exporter.writableCalendars().filter { it.id in ids }.map { it.name } }.getOrNull()
+        } ?: return
+        _state.update { it.copy(calendarNames = names) }
     }
 
     private fun hasCalendarPermission(): Boolean {

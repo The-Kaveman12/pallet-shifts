@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "year": 2026,
+  "source": "IRS Rev. Proc. 2025-32 (2026 inflation adjustments); SSA 2026 payroll tax rates",
+  "socialSecurity": 0.062,
+  "medicare": 0.0145,
+  "rates": [0.10, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37],
+  "filing": {
+    "SINGLE": {
+      "standardDeduction": 16100,
+      "bracketTops": [12400, 50400, 105700, 201775, 256225, 640600]
+    },
+    "MARRIED": {
+      "standardDeduction": 32200,
+      "bracketTops": [24800, 100800, 211400, 403550, 512450, 768700]
+    },
+    "HEAD": {
+      "standardDeduction": 24150,
+      "bracketTops": [17700, 67450, 105700, 201750, 256200, 640600]
+    }
+  }
+}

@@ -28,6 +28,11 @@ data class Shift(
 
     /** Shift length in hours, start to end, the same figure UKG shows in brackets, e.g. [8.50]. */
     val hours: Double get() = Duration.between(start, end).toMinutes() / 60.0
+
+    /** Paid hours: the shift minus its scheduled breaks (UKG's break segments are unpaid meal breaks). */
+    val paidHours: Double
+        get() = (Duration.between(start, end).toMinutes() - breaks.sumOf { Duration.between(it.start, it.end).toMinutes() })
+            .coerceAtLeast(0) / 60.0
 }
 
 data class Holiday(val date: LocalDate, val name: String)

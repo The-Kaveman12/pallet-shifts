@@ -17,18 +17,32 @@ import android.widget.Toast
 import com.thekaveman.myshifts.BuildConfig
 import com.thekaveman.myshifts.widget.NextShiftWidget
 import androidx.compose.material3.AlertDialog
+import java.util.Locale
+import java.time.DayOfWeek
+import com.thekaveman.myshifts.data.PostReminder
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.thekaveman.myshifts.calendar.DeviceCalendar
+import com.thekaveman.myshifts.data.EventTitle
 import com.thekaveman.myshifts.data.ReminderSettings
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -40,95 +54,6 @@ fun ReminderSettings.describe(): String {
         1 -> "1 day before at $t"
         else -> "$daysBefore days before at $t"
     }
-}
-
-@Composable
-fun SettingsDialog(
-    state: UiState,
-    onReminderChange: (ReminderSettings) -> Unit,
-    onChangeCalendar: () -> Unit,
-    onStopExport: () -> Unit,
-    onSignOut: () -> Unit,
-    onCheckForUpdatesChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val r = state.reminder
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Calendar reminder", style = MaterialTheme.typography.titleSmall)
-                Text(r.describe())
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { onReminderChange(r.copy(daysBefore = r.daysBefore - 1)) },
-                        enabled = r.daysBefore > 0,
-                    ) { Text("−") }
-                    Text("${r.daysBefore} day(s)")
-                    OutlinedButton(
-                        onClick = { onReminderChange(r.copy(daysBefore = r.daysBefore + 1)) },
-                        enabled = r.daysBefore < 7,
-                    ) { Text("+") }
-                }
-                OutlinedButton(onClick = {
-                    TimePickerDialog(
-                        context,
-                        { _, h, m -> onReminderChange(r.copy(time = LocalTime.of(h, m))) },
-                        r.time.hour, r.time.minute, DateFormat.is24HourFormat(context),
-                    ).show()
-                }) { Text("Change time") }
-
-                HorizontalDivider()
-                Text("Export calendar", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    when {
-                        state.calendarId == null -> "Not exporting"
-                        state.calendarName != null -> "${state.calendarName} (kept in sync on every refresh)"
-                        else -> "Exporting (kept in sync on every refresh)"
-                    }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onChangeCalendar) {
-                        Text(if (state.calendarId == null) "Choose" else "Change")
-                    }
-                    if (state.calendarId != null) {
-                        OutlinedButton(onClick = onStopExport) { Text("Stop & remove") }
-                    }
-                }
-
-                if (NextShiftWidget.canPin(context)) {
-                    HorizontalDivider()
-                    Text("Home screen widget", style = MaterialTheme.typography.titleSmall)
-                    Text("Shows your next saved shift", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = {
-                        if (!NextShiftWidget.requestPin(context)) {
-                            Toast.makeText(context, "Your launcher can't add widgets this way", Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Text("Add to home screen") }
-                }
-
-                HorizontalDivider()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Check for updates", style = MaterialTheme.typography.titleSmall)
-                        Text("Asks GitHub for a newer version on launch", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(checked = state.checkForUpdates, onCheckedChange = onCheckForUpdatesChange)
-                }
-
-                HorizontalDivider()
-                TextButton(onClick = onSignOut) { Text("Sign out of UKG") }
-                Text(
-                    "Version ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-    )
 }
 
 @Composable
@@ -148,35 +73,69 @@ fun UpdateDialog(version: String, onDownload: () -> Unit, onLater: () -> Unit) {
     )
 }
 
+/**
+ * Pick any number of calendars to export into. Unchecking one that was exported to removes the
+ * shifts this app added there (said in the dialog, since it happens on Save).
+ */
 @Composable
 fun CalendarPickerDialog(
     calendars: List<DeviceCalendar>,
-    selectedId: Long?,
-    onPick: (DeviceCalendar) -> Unit,
+    selectedIds: Set<Long>,
+    onSave: (List<DeviceCalendar>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var checked by remember { mutableStateOf(selectedIds.filter { id -> calendars.any { it.id == id } }.toSet()) }
+    val dropping = selectedIds.any { it !in checked && calendars.any { c -> c.id == it } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {},
+        confirmButton = {
+            TextButton(
+                enabled = checked.isNotEmpty(),
+                onClick = { onSave(calendars.filter { it.id in checked }) },
+            ) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Export shifts to") },
         text = {
-            LazyColumn {
-                items(calendars, key = { it.id }) { cal ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onPick(cal) }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = cal.id == selectedId, onClick = { onPick(cal) })
-                        Column {
-                            Text(cal.name)
-                            if (cal.account.isNotEmpty() && cal.account != cal.name) {
-                                Text(cal.account, style = MaterialTheme.typography.bodySmall)
+            Column {
+                Text(
+                    "Choose one or more calendars. Each one is kept in sync.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyColumn(Modifier.weight(1f, fill = false).padding(top = 8.dp)) {
+                    items(calendars, key = { it.id }) { cal ->
+                        val on = cal.id in checked
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .toggleable(value = on, role = Role.Checkbox) {
+                                    checked = if (it) checked + cal.id else checked - cal.id
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(cal.name)
+                                if (cal.account.isNotEmpty() && cal.account != cal.name) {
+                                    Text(cal.account, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }
+                }
+                if (dropping) {
+                    Text(
+                        "Shifts this app added to unchecked calendars will be removed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
             }
         },
     )
 }
+
+

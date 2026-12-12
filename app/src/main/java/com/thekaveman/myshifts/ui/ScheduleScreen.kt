@@ -1,5 +1,7 @@
 package com.thekaveman.myshifts.ui
 
+import android.content.Context
+import android.content.Intent
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +55,14 @@ import com.thekaveman.myshifts.data.Holiday
 import com.thekaveman.myshifts.data.NextShift
 import com.thekaveman.myshifts.data.Schedule
 import com.thekaveman.myshifts.data.Shift
+import com.thekaveman.myshifts.data.ShiftSummary
+import com.thekaveman.myshifts.data.PayEstimate
+import com.thekaveman.myshifts.data.PayCalculator
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.clickable
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -70,7 +82,9 @@ fun ScheduleScreen(
     onSettings: () -> Unit,
     onExport: () -> Unit,
     onMessageShown: () -> Unit,
+    onPaySetup: (detailed: Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -82,8 +96,13 @@ fun ScheduleScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { PalletShiftsLogo() },
+                title = { TappableLogo() },
                 actions = {
+                    state.schedule?.let { s ->
+                        IconButton(onClick = { share(context, ShiftSummary.shareFrom(s, LocalDate.now())) }) {
+                            Icon(Icons.Default.Share, contentDescription = "Share schedule")
+                        }
+                    }
                     IconButton(onClick = onRefresh, enabled = !state.loading) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
@@ -99,7 +118,7 @@ fun ScheduleScreen(
                     containerColor = MaterialTheme.colorScheme.secondary,
                     contentColor = MaterialTheme.colorScheme.onSecondary,
                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                    text = { Text(if (state.calendarId == null) "Export to calendar" else "Sync calendar") },
+                    text = { Text(if (state.calendarIds.isEmpty()) "Export to calendar" else "Sync calendar") },
                 )
             }
         },
@@ -112,7 +131,7 @@ fun ScheduleScreen(
             if (schedule == null) {
                 if (!state.loading && !state.signedOut) EmptyState("No schedule yet. Tap refresh.")
             } else {
-                ScheduleList(schedule)
+                ScheduleList(schedule, state, onPaySetup)
             }
         }
     }
@@ -145,17 +164,24 @@ private fun EmptyState(text: String) {
 
 /** A row in the list: a week header, or one day (with its shifts and holidays). */
 private sealed interface ListItem {
-    data class Week(val start: LocalDate) : ListItem
+    data class Week(val start: LocalDate, val hours: Double) : ListItem
     data class Day(val date: LocalDate, val shifts: List<Shift>, val holidays: List<Holiday>) : ListItem
 }
 
 @Composable
-private fun ScheduleList(schedule: Schedule) {
+private fun ScheduleList(schedule: Schedule, state: UiState, onPaySetup: (detailed: Boolean) -> Unit) {
+    var showPay by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val today = LocalDate.now()
     val rows = remember(schedule, today) { buildRows(schedule, today) }
     val next = remember(schedule) { NextShift.find(schedule, LocalDateTime.now()) }
     // UKG's job colors only help when there's more than one job; otherwise use the brand red.
     val useJobColors = remember(schedule) { schedule.shifts.map { it.job }.distinct().size > 1 }
+    // Worked out once per schedule or pay change, not on every redraw. Simple mode needs no tax tables.
+    val period = remember(schedule, today) { ShiftSummary.period(schedule, today) }
+    val estimate = remember(schedule, today, state.payEnabled, state.pay, state.taxTables) {
+        if (state.payEnabled) PayCalculator.estimate(schedule, today, state.pay, state.taxTables) else null
+    }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
         item {
@@ -171,6 +197,20 @@ private fun ScheduleList(schedule: Schedule) {
             )
         }
         if (next != null) item { NextShiftCard(next) }
+        if (state.showPeriodTotal || state.payEnabled) {
+            period?.let { p ->
+                item {
+                    PeriodCard(p, state.showPeriodTotal, state.payEnabled, state.pay.isSetUp, estimate, { onPaySetup(false) }) { showPay = true }
+                    if (showPay && estimate != null) {
+                        PayBreakdownDialog(
+                            estimate, state.pay, p,
+                            onEdit = { showPay = false; onPaySetup(true) },
+                            onDismiss = { showPay = false },
+                        )
+                    }
+                }
+            }
+        }
         if (rows.isEmpty()) item { EmptyState("No upcoming shifts posted yet.") }
         items(rows, key = { r ->
             when (r) {
@@ -179,7 +219,7 @@ private fun ScheduleList(schedule: Schedule) {
             }
         }) { r ->
             when (r) {
-                is ListItem.Week -> WeekHeader(r.start)
+                is ListItem.Week -> WeekHeader(r) { share(context, ShiftSummary.shareWeek(schedule, r.start)) }
                 is ListItem.Day -> DayRow(r, isToday = r.date == today, useJobColors = useJobColors)
             }
         }
@@ -196,7 +236,7 @@ private fun buildRows(schedule: Schedule, today: LocalDate): List<ListItem> {
     for (d in days) {
         val w = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         if (w != week) {
-            out += ListItem.Week(w)
+            out += ListItem.Week(w, ShiftSummary.weekHours(schedule, w))
             week = w
         }
         out += ListItem.Day(d, shiftsByDay[d].orEmpty(), holidaysByDay[d].orEmpty())
@@ -224,14 +264,107 @@ private fun NextShiftCard(shift: Shift) {
 }
 
 @Composable
-private fun WeekHeader(start: LocalDate) {
-    val shiftsLabel = "${MONTH_DAY.format(start)} – ${MONTH_DAY.format(start.plusDays(6))}"
-    Text(
-        shiftsLabel,
-        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-    )
+private fun WeekHeader(week: ListItem.Week, onShare: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            ShiftSummary.weekLabel(week.start),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (week.hours > 0) {
+            Text(
+                "  ·  " + ShiftSummary.hoursText(week.hours) + " paid",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onShare) {
+            Icon(
+                Icons.Default.Share,
+                contentDescription = "Share this week",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The posted weeks at a glance: total paid hours, and estimated take-home pay (or a prompt to set it up).
+ * Either half can be turned off in Settings.
+ */
+@Composable
+private fun PeriodCard(
+    p: ShiftSummary.Period,
+    showTotal: Boolean,
+    payEnabled: Boolean,
+    paySetUp: Boolean,
+    estimate: PayEstimate?,
+    onSetUp: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Schedule total", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    ShiftSummary.periodLabel(p),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (showTotal) {
+                Text(ShiftSummary.hoursText(p.hours), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(" paid", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // Set up but no estimate (tax tables still loading): nothing rather than a misleading prompt.
+        if (payEnabled && (!paySetUp || estimate != null)) {
+            if (showTotal) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            // One line either way: a prompt, or the estimate (tap for the breakdown).
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = if (estimate == null) onSetUp else onDetails)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (estimate == null) "Estimate your take-home pay" else "Est. take-home",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (estimate == null) {
+                    Text("Set up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                } else {
+                    Text(
+                        "≈ " + wholeMoney(estimate.takeHome),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Opens the share sheet with plain text (Messages, email, a notes app...). */
+private fun share(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, "Share shifts"))
 }
 
 @Composable

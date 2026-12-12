@@ -36,7 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.thekaveman.myshifts.data.ScheduleRepository
+import com.thekaveman.myshifts.data.JobNames
 import com.thekaveman.myshifts.ui.PalletShiftsTheme
 import java.time.LocalDateTime
 
@@ -62,7 +62,7 @@ class WidgetStyleActivity : ComponentActivity() {
 
         // Preview at the widget's real size, scaled down to fit the screen if needed.
         val size = NextShiftWidget.sizesOf(manager.getAppWidgetOptions(id)).first()
-        val schedule = ScheduleRepository.cached(this)
+        val schedule = JobNames.cachedSchedule(this)
 
         enableEdgeToEdge()
         setContent {

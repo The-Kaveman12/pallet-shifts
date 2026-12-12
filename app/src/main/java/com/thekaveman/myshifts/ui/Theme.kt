@@ -35,6 +35,12 @@ private val LightColors = lightColorScheme(
     surfaceContainer = Color(0xFFECEEF4),
     surfaceContainerHigh = Color(0xFFE6E8EF),
     surfaceContainerHighest = Color(0xFFE0E3EA),
+    surfaceBright = Color(0xFFF7F8FB),
+    surfaceDim = Color(0xFFD8DAE2),
+    // Popups (the snackbar after a sync): brand navy, not Material's default purple-gray.
+    inverseSurface = Color(0xFF1B2F5E),
+    inverseOnSurface = Color(0xFFFFFFFF),
+    inversePrimary = Color(0xFFB3C5FF),
     outline = Color(0xFF757780),
     outlineVariant = Color(0xFFC5C6D0),
 )
@@ -65,6 +71,12 @@ private val DarkColors = darkColorScheme(
     surfaceContainer = Color(0xFF1D1F25),
     surfaceContainerHigh = Color(0xFF282A30),
     surfaceContainerHighest = Color(0xFF33353B),
+    surfaceBright = Color(0xFF37393F),
+    surfaceDim = Color(0xFF111319),
+    // Popups stay navy in dark mode too (the default is a pale pinkish gray that clashes).
+    inverseSurface = Color(0xFF24427F),
+    inverseOnSurface = Color(0xFFDCE3F5),
+    inversePrimary = Color(0xFFB3C5FF),
     outline = Color(0xFF8F909A),
     outlineVariant = Color(0xFF44474F),
 )

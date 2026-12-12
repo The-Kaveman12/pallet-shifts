@@ -7,6 +7,9 @@ import com.thekaveman.myshifts.data.UpdateChecker
 import com.thekaveman.myshifts.ui.UpdateDialog
 import android.content.pm.PackageManager
 import android.os.Bundle
+import com.thekaveman.myshifts.notify.PostReminderReceiver
+import com.thekaveman.myshifts.data.PostReminder
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -24,10 +27,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thekaveman.myshifts.ui.CalendarPickerDialog
 import com.thekaveman.myshifts.ui.IntroAnimation
 import com.thekaveman.myshifts.ui.LoginScreen
+import com.thekaveman.myshifts.ui.NamesScreen
+import com.thekaveman.myshifts.ui.PaySetupDialog
 import com.thekaveman.myshifts.ui.PalletShiftsTheme
 import com.thekaveman.myshifts.ui.ScheduleScreen
 import com.thekaveman.myshifts.ui.ScheduleViewModel
-import com.thekaveman.myshifts.ui.SettingsDialog
+import com.thekaveman.myshifts.ui.SettingsScreen
 
 private val CALENDAR_PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
@@ -62,6 +67,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // The schedule reminder needs notification permission (Android 13+); asked when it's turned on.
+                val pendingReminder = remember { mutableStateOf<PostReminder?>(null) }
+                val notificationLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) vm.setPostReminder(pendingReminder.value) else vm.onNotificationPermissionDenied()
+                }
+                fun changePostReminder(reminder: PostReminder?) {
+                    if (reminder != null && Build.VERSION.SDK_INT >= 33 && !PostReminderReceiver.canNotify(context)) {
+                        pendingReminder.value = reminder
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        vm.setPostReminder(reminder)
+                    }
+                }
+
                 if (state.showLogin) {
                     LoginScreen(onLoggedIn = vm::onLoggedIn, onClose = vm::closeLogin)
                 } else {
@@ -72,19 +93,38 @@ class MainActivity : ComponentActivity() {
                         onSettings = vm::openSettings,
                         onExport = { withCalendarPermission(vm::exportToCalendar) },
                         onMessageShown = vm::messageShown,
+                        onPaySetup = vm::openPaySetup,
                     )
                 }
 
                 if (state.showSettings) {
-                    SettingsDialog(
+                    SettingsScreen(
                         state = state,
                         onReminderChange = vm::setReminder,
+                        onEditNames = vm::openNames,
                         onChangeCalendar = { withCalendarPermission(vm::chooseCalendar) },
                         onStopExport = vm::stopCalendarExport,
                         onSignOut = vm::signOut,
                         onCheckForUpdatesChange = vm::setCheckForUpdates,
+                        onShowPeriodTotalChange = vm::setShowPeriodTotal,
+                        onPostReminderChange = ::changePostReminder,
+                        onPayEnabledChange = vm::setPayEnabled,
+                        onEditPay = { vm.openPaySetup(true) },
                         onDismiss = vm::closeSettings,
                     )
+                }
+                // After Settings: it's opened from there.
+                if (state.showNames) {
+                    NamesScreen(
+                        title = state.eventTitle,
+                        jobNames = state.jobNames,
+                        jobCodes = state.jobCodes,
+                        onDone = vm::saveNames,
+                    )
+                }
+                // After Settings, so it opens on top of it when started from there.
+                if (state.showPaySetup) {
+                    PaySetupDialog(current = state.pay, showDetailed = state.paySetupDetailed, onSave = vm::savePay, onDismiss = vm::closePaySetup)
                 }
                 // After the intro: a dialog is its own window and would otherwise sit on top of it.
                 val update = state.updateVersion
@@ -101,8 +141,8 @@ class MainActivity : ComponentActivity() {
                 state.calendarChoices?.let { calendars ->
                     CalendarPickerDialog(
                         calendars = calendars,
-                        selectedId = state.calendarId,
-                        onPick = vm::onCalendarChosen,
+                        selectedIds = state.calendarIds,
+                        onSave = vm::onCalendarsChosen,
                         onDismiss = vm::dismissCalendarPicker,
                     )
                 }

@@ -1,0 +1,33 @@
+# Every November, opens an issue to add next year's tax table (assets/tax/<year>.json), unless the file
+# or an open reminder already exists. Installed apps pick the file up without a new release.
+name: Tax table reminder
+
+on:
+  schedule:
+    - cron: "0 15 1 11 *" # Nov 1
+    - cron: "0 15 1 12 *" # Dec 1, in case the first was missed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open an issue if next year's table is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          next=$(( $(date -u +%Y) + 1 ))
+          file="app/src/main/assets/tax/$next.json"
+          if [ -f "$file" ]; then echo "$file exists"; exit 0; fi
+          title="Add $next tax table"
+          if gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "Reminder already open"; exit 0
+          fi
+          gh issue create --title "$title" --body "The IRS publishes next year's figures each fall in a Revenue Procedure (search \"IRS inflation adjustments tax year $next\").
+
+          Copy the latest file in \`app/src/main/assets/tax/\` to \`$next.json\` and update the year, source, standard deductions and bracket tops (see the README there). Until it's added, the app projects last year's figures forward for inflation."

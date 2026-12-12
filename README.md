@@ -12,11 +12,21 @@ away next time, even offline, with optional export to your phone's calendar.
 - **One sign-in.** You sign in on the normal company sign-in page inside the app. The app keeps
   that session, so you don't repeat the sign-in and MFA every time you open it.
 - **Instant start.** Your last downloaded schedule shows immediately and refreshes in the background.
-- **Calendar export.** Adds your shifts to any calendar on your phone, with a reminder (default: the
-  day before at 7 PM). Re-syncing updates changed shifts and removes cancelled ones. On a phone with
-  no calendar account, it creates a "Pallet Shifts" calendar stored only on the phone (shown by
-  calendar apps that display on-device calendars).
-- **Home screen widget** with your next saved shift (Settings → Add to home screen, or your
+- **Calendar export.** Adds your shifts to one or more calendars on your phone, with a reminder
+  (default: the day before at 7 PM). Every refresh keeps each chosen calendar in step: changed shifts
+  are updated and cancelled ones removed, without duplicates. Unchecking a calendar removes only the
+  shifts the app added there. On a phone with no calendar account, it creates a "Pallet Shifts"
+  calendar stored only on the phone.
+- **Names.** Choose how calendar events are titled ("Work: Stocking", "Stocking" or just "Work"),
+  and give job codes friendlier names, used in the app, the widget and your calendar.
+- **Hours and pay.** Each week shows its paid hours (unpaid breaks subtracted), with a total for all
+  posted weeks. An optional take-home pay estimate uses your hourly rate and one tax percentage, or
+  detailed federal brackets, Social Security, Medicare and your state rate. It's an estimate, not a
+  pay stub.
+- **Share your schedule** as plain text (dates and times only) from the top bar or any week.
+- **New schedule reminder.** An optional weekly notification on the day and time you choose, to
+  check for newly posted shifts. It only reminds you: nothing is downloaded in the background.
+- **Home screen widget** with your next saved shift (Settings → Add widget to home screen, or your
   launcher's widget list). Resize it to anything from a single cell to a tall panel: it picks
   wording and text size to fit, and shows the shifts after the next one when there's room. It
   reads only the saved schedule, so it works offline. On Android 12+, long-press it → Settings to
@@ -27,12 +37,14 @@ away next time, even offline, with optional export to your phone's calendar.
 ## Privacy
 
 - Your password and MFA go only to the real sign-in page. The app never sees or stores them.
-- The app talks only to the employer's own UKG server, using the session from your sign-in, and
-  (at most twice a day) to GitHub's public API to see whether a newer release exists. That check
-  sends no cookies, account or device details, and can be turned off in Settings. There are no other
-  servers, accounts, analytics, ads or trackers.
+- The app talks only to the employer's own UKG server, using the session from your sign-in, and to
+  GitHub: at most twice a day to see whether a newer release exists, and (only with detailed taxes
+  turned on) about once a week to fetch this year's federal tax table from this repository. Those
+  requests send no cookies, account, pay or device details, and both can be turned off with
+  **Check for updates** in Settings. There are no other servers, accounts, analytics, ads or trackers.
 - Everything stays on your phone: the sign-in cookies (in Android's WebView storage), a cached copy
-  of your schedule, and your settings. Uninstalling the app deletes all of it.
+  of your schedule, your settings and any pay details you enter. None of it is included in phone
+  backups. Uninstalling the app deletes all of it.
 - **Sign out of UKG** (in Settings) ends the UKG session but keeps the sign-in page's device
   recognition, so signing back in usually skips MFA.
 
@@ -64,6 +76,8 @@ yourself can't update one from Releases (uninstall first).
 
 ## Known limits
 
+- Pay estimates are rough: they don't know your W-4, benefits, premiums or pay-period dates.
+  Federal tax figures come from `app/src/main/assets/tax/` (one file per year; see the README there).
 - Shows regular shifts and holidays; transfer shifts and time-off requests aren't shown yet.
 - Times are shown in the phone's time zone.
 - UKG ends idle sessions after about 30 minutes. When that happens the app shows your saved

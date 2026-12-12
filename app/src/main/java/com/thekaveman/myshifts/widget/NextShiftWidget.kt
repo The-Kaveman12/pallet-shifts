@@ -18,7 +18,7 @@ import com.thekaveman.myshifts.MainActivity
 import com.thekaveman.myshifts.R
 import com.thekaveman.myshifts.data.NextShift
 import com.thekaveman.myshifts.data.Schedule
-import com.thekaveman.myshifts.data.ScheduleRepository
+import com.thekaveman.myshifts.data.JobNames
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -80,7 +80,7 @@ class NextShiftWidget : AppWidgetProvider() {
 
         private fun renderAll(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val now = LocalDateTime.now()
-            val schedule = ScheduleRepository.cached(context)
+            val schedule = JobNames.cachedSchedule(context)
             for (id in ids) {
                 val dynamic = WidgetPrefs.dynamicColors(context, id)
                 val sizes = sizesOf(manager.getAppWidgetOptions(id))

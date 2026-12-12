@@ -5,6 +5,9 @@
     <!-- Calendar export: writing shift events with reminders. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Weekly "new schedule posted?" reminder: showing it, and re-arming it after a reboot. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Lets the sign-in WebView ask for passkeys / security keys on behalf of login.costco.com,
          the way a browser does. Normal-level permission; the passkey provider decides whether to trust us. -->
     <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN" />
@@ -26,6 +29,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Weekly "new schedule posted?" reminder. Only system broadcasts and our own alarm reach it. -->
+        <receiver
+            android:name=".notify.PostReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Home-screen widget: next saved shift. -->
         <receiver
