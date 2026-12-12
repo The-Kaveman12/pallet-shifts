@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light here, dark in values-night: native dialogs (the reminder time picker) follow day/night. -->
+    <style name="Base.PalletShifts" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Compose draws everything else. The window starts in brand red so launch flows straight into
+         the red intro animation (IntroAnimation.kt). -->
+    <style name="Theme.PalletShifts" parent="Base.PalletShifts">
+        <item name="android:windowBackground">@color/brand_red</item>
+        <item name="android:colorPrimary">@color/brand_accent</item>
+        <item name="android:colorAccent">@color/brand_accent</item>
+    </style>
+</resources>

@@ -1,0 +1,26 @@
+# Build output (any module)
+build/
+.gradle/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+captures/
+
+# Machine-specific: SDK path, IDE state
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Signing keys and secrets: never commit
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.pem
+.env
+
+# Built apps (attach these to GitHub Releases instead)
+*.apk
+*.aab

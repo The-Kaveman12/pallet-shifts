@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ always shows a system splash. Make it plain red with no icon: the intro
+         animation then drives the forklift in, instead of the icon popping up and jumping. -->
+    <style name="Theme.PalletShifts" parent="Base.PalletShifts">
+        <item name="android:windowBackground">@color/brand_red</item>
+        <item name="android:colorPrimary">@color/brand_accent</item>
+        <item name="android:colorAccent">@color/brand_accent</item>
+        <item name="android:windowSplashScreenBackground">@color/brand_red</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+    </style>
+</resources>
