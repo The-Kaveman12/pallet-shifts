@@ -13,6 +13,7 @@ import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import com.thekaveman.myshifts.MainActivity
 import com.thekaveman.myshifts.R
 import com.thekaveman.myshifts.data.NextShift
@@ -44,6 +45,8 @@ class NextShiftWidget : AppWidgetProvider() {
         }
     }
 
+    override fun onDeleted(context: Context, ids: IntArray) = WidgetPrefs.forget(context, ids)
+
     override fun onDisabled(context: Context) {
         context.getSystemService(AlarmManager::class.java).cancel(tickIntent(context))
     }
@@ -72,18 +75,22 @@ class NextShiftWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) renderAll(context, manager, ids)
         }
 
+        /** Redraws one widget, e.g. after its style changed. */
+        fun update(context: Context, id: Int) = renderAll(context, AppWidgetManager.getInstance(context), intArrayOf(id))
+
         private fun renderAll(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val now = LocalDateTime.now()
             val schedule = ScheduleRepository.cached(context)
             for (id in ids) {
+                val dynamic = WidgetPrefs.dynamicColors(context, id)
                 val sizes = sizesOf(manager.getAppWidgetOptions(id))
                 val views = if (sizes.size > 1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     // Android 12+: one layout per size the widget can appear at (e.g. portrait and
                     // landscape); the launcher shows the one that matches.
-                    RemoteViews(sizes.associateWith { buildViews(context, it.width, it.height, schedule, now) })
+                    RemoteViews(sizes.associateWith { buildViews(context, it.width, it.height, schedule, now, dynamic) })
                 } else {
                     val s = sizes.first()
-                    buildViews(context, s.width, s.height, schedule, now)
+                    buildViews(context, s.width, s.height, schedule, now, dynamic)
                 }
                 manager.updateAppWidget(id, views)
             }
@@ -98,7 +105,7 @@ class NextShiftWidget : AppWidgetProvider() {
 
         /** The widget's current size(s) in dp, as the launcher reported them. */
         @Suppress("DEPRECATION") // The typed getParcelableArrayList is Android 13+.
-        private fun sizesOf(options: Bundle): List<SizeF> {
+        internal fun sizesOf(options: Bundle): List<SizeF> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
                     ?.filter { it.width > 0 && it.height > 0 }
@@ -111,13 +118,17 @@ class NextShiftWidget : AppWidgetProvider() {
             return listOf(if (w > 0 && h > 0) SizeF(w.toFloat(), h.toFloat()) else DEFAULT_SIZE)
         }
 
-        /** The widget drawn for a [widthDp] × [heightDp] size. Public for the demo build's size gallery. */
+        /**
+         * The widget drawn for a [widthDp] × [heightDp] size. [dynamic] uses the wallpaper (Material You)
+         * colors, Android 12+ only. Public for the style screen preview and the demo build's size gallery.
+         */
         fun buildViews(
             context: Context,
             widthDp: Float,
             heightDp: Float,
             schedule: Schedule?,
             now: LocalDateTime = LocalDateTime.now(),
+            dynamic: Boolean = false,
         ): RemoteViews {
             val content = WidgetContent.of(schedule, now)
             val plan = WidgetLayout.plan(widthDp, heightDp, context.resources.configuration.fontScale, content)
@@ -126,6 +137,7 @@ class NextShiftWidget : AppWidgetProvider() {
             val pad = (plan.paddingDp * context.resources.displayMetrics.density).roundToInt()
             views.setViewPadding(R.id.widget_root, pad, pad, pad, pad)
             views.setViewVisibility(R.id.widget_stripe, if (plan.stripe) View.VISIBLE else View.GONE)
+            if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyDynamicColors(views)
 
             fun show(viewId: Int, line: Line?) {
                 if (line == null) {
@@ -150,6 +162,23 @@ class NextShiftWidget : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, open)
             return views
+        }
+
+        /**
+         * Swaps the brand colors for the wallpaper's. These are resource ids, resolved by the launcher
+         * when it draws the widget, so it follows wallpaper and dark-mode changes without a redraw.
+         */
+        @RequiresApi(Build.VERSION_CODES.S)
+        private fun applyDynamicColors(views: RemoteViews) {
+            views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background_dynamic)
+            views.setInt(R.id.widget_stripe, "setBackgroundResource", R.drawable.widget_stripe_dynamic)
+            for (id in intArrayOf(R.id.widget_label, R.id.widget_upcoming_header)) {
+                views.setColorStateList(id, "setTextColor", R.color.widget_dynamic_accent)
+            }
+            for (id in intArrayOf(R.id.widget_date, R.id.widget_time) + UPCOMING_ROWS) {
+                views.setColorStateList(id, "setTextColor", R.color.widget_dynamic_text)
+            }
+            views.setColorStateList(R.id.widget_job, "setTextColor", R.color.widget_dynamic_text_secondary)
         }
 
         private fun tickIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Match wallpaper colors" widget style. The real values are in values-v31 (light) and
+     values-night-v31 (dark); these brand-color fallbacks only exist so the ids resolve on older
+     versions, which can't select that style. -->
+<resources>
+    <color name="widget_dynamic_bg">#1B2F5E</color>
+    <color name="widget_dynamic_accent">#B3C5FF</color>
+    <color name="widget_dynamic_text">#FFFFFF</color>
+    <color name="widget_dynamic_text_secondary">#C9D3E6</color>
+    <color name="widget_dynamic_stripe">@color/brand_red</color>
+</resources>

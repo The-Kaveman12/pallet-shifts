@@ -41,6 +41,20 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_shift_widget_info" />
         </receiver>
+
+        <!-- Widget settings, from the launcher. Exported for the launcher; it only changes our own
+             widgets (checked in the activity). -->
+        <activity
+            android:name=".widget.WidgetStyleActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Widget style"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PalletShifts.WidgetStyle">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

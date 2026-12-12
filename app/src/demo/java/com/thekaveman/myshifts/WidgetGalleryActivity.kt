@@ -20,7 +20,8 @@ import kotlin.math.roundToInt
  * Demo build only: draws the home-screen widget at many exact sizes, with the same RemoteViews the
  * launcher gets, to check that nothing is cropped. Each box's grey edge is the widget's bounds.
  * Open with: adb shell am start -n com.thekaveman.myshifts.demo/com.thekaveman.myshifts.WidgetGalleryActivity
- * Add --es set empty for the no-shifts state, or --es set tall for the large sizes.
+ * Add --es set empty for the no-shifts state, or --es set tall for the large sizes; add --ez dynamic true
+ * for the wallpaper-colors style.
  */
 class WidgetGalleryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +29,7 @@ class WidgetGalleryActivity : Activity() {
         val set = intent.getStringExtra("set") ?: "small"
         val schedule = if (set == "empty") null else DemoData.schedule(LocalDate.now(), 0)
         val now = LocalDateTime.now()
+        val dynamic = intent.getBooleanExtra("dynamic", false)
         val sizes = when (set) {
             "tall" -> listOf(110 to 200, 180 to 200, 250 to 260, 180 to 330, 320 to 330, 400 to 420)
             else -> listOf(
@@ -61,7 +63,7 @@ class WidgetGalleryActivity : Activity() {
             val box = FrameLayout(this).apply { setBackgroundColor(Color.GRAY); setPadding(1, 1, 1, 1) }
             val inner = FrameLayout(this)
             box.addView(inner, FrameLayout.LayoutParams(px(w), px(h)))
-            inner.addView(NextShiftWidget.buildViews(this, w.toFloat(), h.toFloat(), schedule, now).apply(this, inner))
+            inner.addView(NextShiftWidget.buildViews(this, w.toFloat(), h.toFloat(), schedule, now, dynamic).apply(this, inner))
             cell.addView(box, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             row.addView(cell, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                 setMargins(0, 0, px(8), px(8)); gravity = Gravity.TOP

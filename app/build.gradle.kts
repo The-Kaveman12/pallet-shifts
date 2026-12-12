@@ -21,8 +21,8 @@ android {
         // 26+ for java.time.
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.1.1a"
+        versionCode = 4
+        versionName = "0.1.1b"
         buildConfigField("boolean", "DEMO", "false")
     }
 

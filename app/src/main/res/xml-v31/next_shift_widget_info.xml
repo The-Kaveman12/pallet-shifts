@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ version: adds "Widget settings" (WidgetStyleActivity) to the long-press menu,
+     without opening it when the widget is added. Keep the rest in step with xml/.
+     Resizable from one cell up; NextShiftWidget lays itself out for each size.
+     No updatePeriodMillis: that would wake the phone. NextShiftWidget schedules its own redraws. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.thekaveman.myshifts.widget.WidgetStyleActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/widget_next_shift"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:previewLayout="@layout/widget_next_shift"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

@@ -3,6 +3,9 @@
     <!-- Light here, dark in values-night: native dialogs (the reminder time picker) follow day/night. -->
     <style name="Base.PalletShifts" parent="android:Theme.Material.Light.NoActionBar" />
 
+    <!-- Widget settings screen: plain window, Compose draws the rest. -->
+    <style name="Theme.PalletShifts.WidgetStyle" parent="Base.PalletShifts" />
+
     <!-- Compose draws everything else. The window starts in brand red so launch flows straight into
          the red intro animation (IntroAnimation.kt). -->
     <style name="Theme.PalletShifts" parent="Base.PalletShifts">

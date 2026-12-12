@@ -19,7 +19,8 @@ away next time, even offline, with optional export to your phone's calendar.
 - **Home screen widget** with your next saved shift (Settings → Add to home screen, or your
   launcher's widget list). Resize it to anything from a single cell to a tall panel: it picks
   wording and text size to fit, and shows the shifts after the next one when there's room. It
-  reads only the saved schedule, so it works offline.
+  reads only the saved schedule, so it works offline. On Android 12+, long-press it → Settings to
+  match your wallpaper (Material You) colors.
 - **Update notice.** When a new version is released here, the app offers to open the download page.
 - **Next shift at a glance**, shifts grouped by week, holidays marked.
 
