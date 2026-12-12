@@ -27,6 +27,7 @@ import com.thekaveman.myshifts.data.Schedule
 import com.thekaveman.myshifts.data.ScheduleRepository
 import com.thekaveman.myshifts.data.SessionExpiredException
 import com.thekaveman.myshifts.data.Settings
+import com.thekaveman.myshifts.data.ShiftSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,8 +68,23 @@ data class UiState(
     val paySetupDetailed: Boolean = false,
     /** Federal tax tables for the pay estimate; null until loaded. */
     val taxTables: TaxTables? = null,
+    /** The past-weeks page, while it's open. */
+    val pastWeek: PastWeek? = null,
     /** A newer release on GitHub (e.g. "0.2") the user hasn't dismissed this session, or null. */
     val updateVersion: String? = null,
+)
+
+private const val SIGN_IN_FOR_WEEK = "Sign in to load this week"
+
+/**
+ * One past week on the past-weeks page. [schedule] is the saved copy until a download replaces it;
+ * [problem] says why a download didn't happen (signed out, offline) while the saved copy, if any, shows.
+ */
+data class PastWeek(
+    val weekStart: LocalDate,
+    val schedule: Schedule? = null,
+    val loading: Boolean = false,
+    val problem: String? = null,
 )
 
 class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
@@ -270,6 +286,44 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    private var pastWeekLoad: Job? = null
+
+    /** Opens the past-weeks page on last week. */
+    fun openPastWeeks() = showPastWeek(ShiftSummary.weekStart(LocalDate.now()).minusWeeks(1))
+
+    fun closePastWeeks() {
+        pastWeekLoad?.cancel()
+        _state.update { it.copy(pastWeek = null) }
+    }
+
+    /** Shows [weekStart]: the saved copy at once, then a fresh download when signed in. */
+    fun showPastWeek(weekStart: LocalDate) {
+        pastWeekLoad?.cancel()
+        _state.update { it.copy(pastWeek = PastWeek(weekStart, loading = true)) }
+        pastWeekLoad = viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { repo.savedWeek(weekStart) }
+            _state.update { it.copy(pastWeek = PastWeek(weekStart, saved?.let(::named), loading = true)) }
+            val signedIn = BuildConfig.DEMO || !_state.value.signedOut
+            if (!signedIn) {
+                _state.update { it.copy(pastWeek = PastWeek(weekStart, saved?.let(::named), problem = SIGN_IN_FOR_WEEK)) }
+                return@launch
+            }
+            val result = runCatching { withContext(Dispatchers.IO) { repo.fetchWeek(weekStart) } }
+            val problem = result.exceptionOrNull()?.let { e ->
+                when (e) {
+                    is kotlinx.coroutines.CancellationException -> throw e
+                    is SessionExpiredException -> { _state.update { s -> s.copy(signedOut = true) }; SIGN_IN_FOR_WEEK }
+                    else -> "Couldn't load this week: " + (e.message?.trimEnd('.', ' ')?.ifEmpty { null } ?: e.javaClass.simpleName)
+                }
+            }
+            val shown = result.getOrNull() ?: saved
+            _state.update { it.copy(pastWeek = PastWeek(weekStart, shown?.let(::named), problem = problem)) }
+        }
+    }
+
+    /** A week with the user's friendly job names, like the main list. */
+    private fun named(week: Schedule) = JobNames.apply(week, settings.jobNames)
 
     fun openSettings() = _state.update { it.copy(showSettings = true) }
     fun closeSettings() = _state.update { it.copy(showSettings = false) }

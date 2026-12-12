@@ -23,6 +23,8 @@ away next time, even offline, with optional export to your phone's calendar.
   posted weeks. An optional take-home pay estimate uses your hourly rate and one tax percentage, or
   detailed federal brackets, Social Security, Medicare and your state rate. It's an estimate, not a
   pay stub.
+- **Past weeks.** Look back at earlier schedules, one week at a time (up to a year). Weeks you open are
+  saved on the phone, so they show again offline.
 - **Share your schedule** as plain text (dates and times only) from the top bar or any week.
 - **New schedule reminder.** An optional weekly notification on the day and time you choose, to
   check for newly posted shifts. It only reminds you: nothing is downloaded in the background.
@@ -43,8 +45,8 @@ away next time, even offline, with optional export to your phone's calendar.
   requests send no cookies, account, pay or device details, and both can be turned off with
   **Check for updates** in Settings. There are no other servers, accounts, analytics, ads or trackers.
 - Everything stays on your phone: the sign-in cookies (in Android's WebView storage), a cached copy
-  of your schedule, your settings and any pay details you enter. None of it is included in phone
-  backups. Uninstalling the app deletes all of it.
+  of your schedule (and of past weeks you open), your settings and any pay details you enter.
+  None of it is included in phone backups. Uninstalling the app deletes all of it.
 - **Sign out of UKG** (in Settings) ends the UKG session but keeps the sign-in page's device
   recognition, so signing back in usually skips MFA.
 

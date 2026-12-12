@@ -28,6 +28,7 @@ import com.thekaveman.myshifts.ui.CalendarPickerDialog
 import com.thekaveman.myshifts.ui.IntroAnimation
 import com.thekaveman.myshifts.ui.LoginScreen
 import com.thekaveman.myshifts.ui.NamesScreen
+import com.thekaveman.myshifts.ui.PastWeeksScreen
 import com.thekaveman.myshifts.ui.PaySetupDialog
 import com.thekaveman.myshifts.ui.PalletShiftsTheme
 import com.thekaveman.myshifts.ui.ScheduleScreen
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
                         onExport = { withCalendarPermission(vm::exportToCalendar) },
                         onMessageShown = vm::messageShown,
                         onPaySetup = vm::openPaySetup,
+                        onPastWeeks = vm::openPastWeeks,
                     )
                 }
 
@@ -111,6 +113,15 @@ class MainActivity : ComponentActivity() {
                         onPayEnabledChange = vm::setPayEnabled,
                         onEditPay = { vm.openPaySetup(true) },
                         onDismiss = vm::closeSettings,
+                    )
+                }
+                state.pastWeek?.let { week ->
+                    PastWeeksScreen(
+                        week = week,
+                        signedOut = state.signedOut,
+                        onWeek = vm::showPastWeek,
+                        onSignIn = { vm.closePastWeeks(); vm.openLogin() },
+                        onClose = vm::closePastWeeks,
                     )
                 }
                 // After Settings: it's opened from there.

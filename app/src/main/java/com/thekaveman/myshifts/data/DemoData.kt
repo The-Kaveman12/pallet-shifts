@@ -18,9 +18,11 @@ object DemoData {
     private val CLOSE = Pattern(LocalTime.of(14, 0), 8.0, "CASHIER", "#2e9e6a")
     private val SHORT = Pattern(LocalTime.of(16, 0), 4.0, "CASHIER", "#2e9e6a")
 
-    fun schedule(today: LocalDate, refreshCount: Int): Schedule {
-        val start = today.minusDays(7)
-        val end = today.plusDays(41)
+    fun schedule(today: LocalDate, refreshCount: Int): Schedule =
+        range(today.minusDays(7), today.plusDays(41), refreshCount, holidays = listOf(Holiday(today.plusDays(10), "Example Holiday")))
+
+    /** Fake shifts for any dates, like the app downloads for [start]..[end]. */
+    fun range(start: LocalDate, end: LocalDate, refreshCount: Int = 0, holidays: List<Holiday> = emptyList()): Schedule {
         val shifts = mutableListOf<Shift>()
         var day = start
         while (!day.isAfter(end)) {
@@ -37,9 +39,6 @@ object DemoData {
             }
             day = day.plusDays(1)
         }
-        val holidays = listOf(
-            Holiday(today.plusDays(10), "Example Holiday"),
-        )
         return Schedule(shifts, holidays, System.currentTimeMillis(), start, end)
     }
 

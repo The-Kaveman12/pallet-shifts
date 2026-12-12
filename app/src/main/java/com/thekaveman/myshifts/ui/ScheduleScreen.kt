@@ -40,6 +40,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +85,7 @@ fun ScheduleScreen(
     onExport: () -> Unit,
     onMessageShown: () -> Unit,
     onPaySetup: (detailed: Boolean) -> Unit,
+    onPastWeeks: () -> Unit,
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -131,7 +134,7 @@ fun ScheduleScreen(
             if (schedule == null) {
                 if (!state.loading && !state.signedOut) EmptyState("No schedule yet. Tap refresh.")
             } else {
-                ScheduleList(schedule, state, onPaySetup)
+                ScheduleList(schedule, state, onPaySetup, onPastWeeks)
             }
         }
     }
@@ -156,20 +159,25 @@ private fun SignedOutBanner(hasCache: Boolean, onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(text: String) {
+internal fun EmptyState(text: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
 /** A row in the list: a week header, or one day (with its shifts and holidays). */
-private sealed interface ListItem {
+internal sealed interface ListItem {
     data class Week(val start: LocalDate, val hours: Double) : ListItem
     data class Day(val date: LocalDate, val shifts: List<Shift>, val holidays: List<Holiday>) : ListItem
 }
 
 @Composable
-private fun ScheduleList(schedule: Schedule, state: UiState, onPaySetup: (detailed: Boolean) -> Unit) {
+private fun ScheduleList(
+    schedule: Schedule,
+    state: UiState,
+    onPaySetup: (detailed: Boolean) -> Unit,
+    onPastWeeks: () -> Unit,
+) {
     var showPay by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val today = LocalDate.now()
@@ -186,15 +194,21 @@ private fun ScheduleList(schedule: Schedule, state: UiState, onPaySetup: (detail
     LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
         item {
             val now = System.currentTimeMillis()
-            Text(
-                if (now - schedule.fetchedAt < DateUtils.MINUTE_IN_MILLIS) "Updated just now"
-                else "Updated " + DateUtils.getRelativeTimeSpanString(
-                    schedule.fetchedAt, now, DateUtils.MINUTE_IN_MILLIS,
-                ),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (now - schedule.fetchedAt < DateUtils.MINUTE_IN_MILLIS) "Updated just now"
+                    else "Updated " + DateUtils.getRelativeTimeSpanString(
+                        schedule.fetchedAt, now, DateUtils.MINUTE_IN_MILLIS,
+                    ),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onPastWeeks) {
+                    Icon(Icons.Default.History, contentDescription = null, Modifier.size(18.dp))
+                    Text("Past weeks", Modifier.padding(start = 6.dp))
+                }
+            }
         }
         if (next != null) item { NextShiftCard(next) }
         if (state.showPeriodTotal || state.payEnabled) {
@@ -224,6 +238,15 @@ private fun ScheduleList(schedule: Schedule, state: UiState, onPaySetup: (detail
             }
         }
     }
+}
+
+/** The days of one week (Monday [weekStart]) that have shifts or holidays, for the past-weeks page. */
+internal fun weekDays(schedule: Schedule, weekStart: LocalDate): List<ListItem.Day> {
+    val end = weekStart.plusDays(6)
+    fun inWeek(d: LocalDate) = !d.isBefore(weekStart) && !d.isAfter(end)
+    val shifts = schedule.shifts.filter { inWeek(it.start.toLocalDate()) }.sortedBy { it.start }.groupBy { it.start.toLocalDate() }
+    val holidays = schedule.holidays.filter { inWeek(it.date) }.groupBy { it.date }
+    return (shifts.keys + holidays.keys).sorted().map { ListItem.Day(it, shifts[it].orEmpty(), holidays[it].orEmpty()) }
 }
 
 private fun buildRows(schedule: Schedule, today: LocalDate): List<ListItem> {
@@ -368,7 +391,7 @@ private fun share(context: Context, text: String) {
 }
 
 @Composable
-private fun DayRow(day: ListItem.Day, isToday: Boolean, useJobColors: Boolean) {
+internal fun DayRow(day: ListItem.Day, isToday: Boolean, useJobColors: Boolean) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(Modifier.width(52.dp).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(WEEKDAY.format(day.date), style = MaterialTheme.typography.labelMedium)

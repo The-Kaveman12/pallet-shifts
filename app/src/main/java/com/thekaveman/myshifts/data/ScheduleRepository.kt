@@ -8,6 +8,7 @@ import java.time.LocalDate
 /** Downloads the schedule and keeps the last good copy on disk so it opens instantly and works offline. */
 class ScheduleRepository(context: Context, private val client: KronosClient) {
     private val cacheFile = cacheFile(context)
+    private val history = WeekHistory(File(context.filesDir, "history.json"))
     private var demoRefreshes = 0
 
     fun cached(): Schedule? = readCache(cacheFile)
@@ -31,5 +32,25 @@ class ScheduleRepository(context: Context, private val client: KronosClient) {
         }
         cacheFile.writeText(ScheduleCodec.encode(schedule))
         return schedule
+    }
+
+    /** A past week as last saved on this phone, or null if it was never opened. */
+    fun savedWeek(weekStart: LocalDate): Schedule? = history.get(weekStart)
+
+    /**
+     * Downloads one past week (Monday [weekStart] to Sunday) and saves it for offline viewing.
+     * Throws [SessionExpiredException] when the user needs to sign in again.
+     */
+    fun fetchWeek(weekStart: LocalDate): Schedule {
+        val end = weekStart.plusDays(6)
+        val week = if (BuildConfig.DEMO) {
+            Thread.sleep(500)
+            DemoData.range(weekStart, end)
+        } else {
+            client.fetchSchedule(weekStart, end)
+        }
+        // Saving is a convenience: a full disk mustn't hide the week that was just downloaded.
+        runCatching { history.put(weekStart, week) }
+        return week
     }
 }
